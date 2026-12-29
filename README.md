@@ -47,6 +47,20 @@ flowchart TD
     J --> K["바이로가 해당 댓글에 답글 게시"]
 ```
 
+## 만들면서 막힌 곳
+
+### ‘원고만’을 골라도 이미지가 나왔어요
+
+원고를 만들 때는 ‘원고만’, ‘원고+이미지’, ‘이미지만’ 가운데 하나를 골라요. 그런데 ‘원고만’을 골라도 이미지까지 나오는 오류가 있었어요. 화면이 고른 값을 서버에 보내지 않아서, 프로젝트에 켜 둔 이미지 단계가 그대로 돌았어요. 2026년 8월에 생성 요청에 이 값을 함께 보내도록 고쳤더니, 같은 요청에서 5번이던 이미지 생성 호출이 0번이 됐어요.
+
+### 긴 원고는 중간에 끊겼어요
+
+긴 원고를 모델에 한 번에 맡기면 API 응답 시간이 초과되거나 글이 중간에 끊길 때가 있었어요. 그래서 2025년 9월에는 소제목, 제목, 도입부, 본문, 마무리를 단계별로 요청하고 앞 단계의 결과를 다음 단계에 넘기게 바꿨어요. 문제가 생기면 어느 단계에서 실패했는지 바로 보였어요. 호출이 늘어 비용은 더 들었지만 그때는 안정성을 먼저 골랐어요. 이 방식은 2025년 12월에 서버를 정리하면서 뺐어요.
+
+### 답에 다른 말이 붙어도 읽게 했어요
+
+원고를 분석해 달라고 할 때는 모델에 JSON만 돌려 달라고 해요. 그래도 코드 블록 표시나 다른 말이 붙어 올 수 있어서, 앞뒤의 코드 블록 표시를 벗겨 읽어 보고 안 되면 중괄호로 묶인 부분을 찾아요.
+
 ## 쓰는 법
 
 사내에서 다붓에 로그인한 뒤 **원고 생성**에서 프로젝트를 골라요. 키워드를 넣고 **만들기**를 누르면 목록에 원고가 나타나요. 블로그에 올릴 때는 **자동발행 → 예약 걸기**에서 날짜와 발행 간격을 정해요.
@@ -56,3 +70,33 @@ flowchart TD
 - 댓글을 쓸 때는 키워드만, 답글을 쓸 때는 키워드와 원래 댓글을 함께 전달하는지 검사해요.
 - 블로그 두 곳에 글을 두 편씩 예약하는 모의 시험을 했어요. 네 건 모두 예약한 시각과 편집기에 입력된 시각이 같았어요.
 - 카페에서 글 번호를 돌려주지 않는 상황도 모의 시험으로 확인했어요. 이미 올린 글을 먼저 찾도록 바꾼 뒤 같은 글의 게시 요청이 5회에서 1회로 줄었어요.
+
+## 예제 코드
+
+서비스의 규칙만 떼어 새로 쓴 코드예요. 모델을 부르기 전에 필요한 입력을 확인하고, 돌아온 답에서 JSON을 꺼내요. 모델 자리에는 가짜 함수를 넣어요.
+
+- [examples/draft_rules.py](examples/draft_rules.py) · 규칙
+- [examples/test_draft_rules.py](examples/test_draft_rules.py) · 시험
+
+```bash
+python3 -m unittest discover -s examples -v
+```
+
+답글은 원래 댓글이 없으면 모델을 부르기 전에 멈춰요.
+
+```python
+REQUIRED_INPUTS = {
+    Kind.POST: ("keyword",),
+    Kind.COMMENT: ("keyword",),
+    Kind.REPLY: ("keyword", "parent_comment"),
+}
+
+
+def collect_inputs(request: DraftRequest) -> dict[str, str]:
+    names = REQUIRED_INPUTS[request.kind]
+    inputs = {name: getattr(request, name).strip() for name in names}
+    missing = [name for name, value in inputs.items() if not value]
+    if missing:
+        raise MissingInput(f"{request.kind.value}에 필요한 값이 없어요: {', '.join(missing)}")
+    return inputs
+```
